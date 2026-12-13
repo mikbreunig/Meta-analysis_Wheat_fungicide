@@ -1,0 +1,7 @@
+{
+  "bundle": "t001_probnewstudy_macro",
+  "source_file": "SAS code 040321.sas",
+  "source_blob_sha": "9111c04584c549a4f25df4cd1150c067ff2253d6",
+  "source_commit": "9bc13a2f93bae82522b543f726f98eb2c6525ee7",
+  "notes": "Madden Probnewstudy macro definition and the univariate call from the file, unchanged; no data needed."
+}
