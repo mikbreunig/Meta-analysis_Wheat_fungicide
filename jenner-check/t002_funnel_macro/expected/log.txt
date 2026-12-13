@@ -1,0 +1,268 @@
+1          /* cap input rows for the captured run */
+2          options obs=100;
+NOTE: Option OBS changed to 100.
+3
+4          /* effect sizes and weights: small inline sample standing in for the study-level data */
+5          data WORK.Studies;
+6              input ID $ es wtyld;
+7              datalines;
+16         ;
+17         run;
+
+NOTE: The data set WORK.STUDIES has 8 observations and 3 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+18
+19         %macro funnel(dfile=,es=,wgt=,study=,minprec=2,maxprec=80,numb=25);
+20         *---Experimental macro, provided as-is (that is, provided with no warranty);
+21
+22         *---Macro produces a funnel graph and a radial plot for assessing whether or
+23         	not a random study effect is needed. These diagnostics, especially the
+24         	funnel graph, are very common in some disciplines (but not yet in plant
+25         	pathology). Macro written by L. Madden.;
+26
+27         *---Funnel graph: plot of "precision" vs. effect size, with a vertical line
+28         	for FIXED-effect common effect size, and curves for the confidence intervals
+29         	around the common effect size. If "too many" points are outside the curves,
+30         	this is evidence for a random effects analysis.
+31         	In this application, precision is the inverse of the within-study SE;
+32         *---Ideally, the funnel graph should be symmetrical. Gaps (say, on the lower
+33         	left or right), can indicate PUBLICATION BIAS, where nonsignificant results
+34         	are not published or made available. However, the gaps could be due to
+35         	other factors, so this is just a guide. These graphs originiated with, or
+36         	were advocated by, Light and Pillemer, Sterne et al., and Egger et al.;
+37
+38         *---Radial plots, also known as Galbraith plots, show the standardized effect
+39         	size (_es_/SE) versus precision (1/SE) for each study. The slope of the line
+40         	through these points is the FIXED-effects common effect size. If many points
+41         	fall outside the confidence bands, there is evidence for a random effects
+42         	analysis. Gaps are indicative of PUBLICATION BIAS.;
+43
+44         /*
+45         dfile		name of the sas data file with data
+46         es			name of variable in dfile with the effect size response variable
+47         wgt			name of the weight variable in dfile. This needs to be the
+48         			inverse of the "sampling variance" for each study
+49         study		variable name for the labeled study (trial) in dfile
+50         minprec		Minimum precision value used in the graph (set by trial and error, so
+51         			that the full range of data is encompassed by the curves
+52         maxprec		Maximum precision value used in the graph (set by trial and error, so
+53         			that the full range of data is encompassed by the curves
+54         numb		Number of precision values to make from minprect to maxprec (default25)
+55
+56         Macro creates various variables and data files starting with the underline symbol (_).
+57         As a precaution, it is best if you do not have any variables or file names that
+58         start with this symbol. Macro also overwrites titles starting at title2.
+59         One can ignore tabular output here (just use the plots). Graphs are made with
+60         the new SGPLOT procedure, which requires sas 9.2 or later.
+61
+62         After running the macro, the data files _pred1s and _funnel are available for
+63         further use, if desired.
+64         */
+65
+66         title2 'Funnel and radial plots';
+67         *ods listing close;
+68         *ods html;
+69         *ods graphics on  /* / width=6in */ ;
+70
+71         data _ESdata; set &dfile;
+72         keep &es  _precdata _StES;
+73         _precdata = sqrt(&wgt);
+74         _StES = &es*_precdata;
+75         run;
+76         *proc print data=_ESdata;run;
+77         ods exclude all;
+78         proc mixed data=_ESdata;	*---a fixed-effect (common-effect) analysis.;
+79         title3 '(PROC MIXED used to get fixed-effect values, go right to the plots)';
+80         ods output solutionf=_sf;
+81         model _StES = _precdata / s noint outp=_pred1;
+82         parms (1) / hold=1;
+83         run;
+84         ods exclude none;
+85         title3;
+86         data _null_; set _sf;
+87         call symput('ref',estimate);
+88
+89         run;
+90
+91
+92         data _prec;
+93
+94         _incr = (&maxPrec - &minPrec)/&numb;
+95         do _prec = &minPrec to &maxPrec by _incr;
+96
+97         	_ES1 = &ref + 2*(1/_prec);
+98         	_ES2 = &ref - 2*(1/_prec);
+99         	output;
+100        end;
+101        run;
+102        *proc print data=_prec;run;
+103
+104
+105
+106
+107        data _funnel; merge _prec _ESdata;
+108        run;
+109        *proc print data=_funnel;run;
+110
+111        data _pred1; set _pred1;
+112        low = pred - 2;
+113        high = pred + 2;
+114
+115        proc sort data=_pred1 out=_pred1s;
+116        by _precdata;run;
+117        *proc print data=_pred1s;run;
+118
+119
+120
+121        data _pred1s; set _pred1s;
+122        label _precdata = 1/SE _StES=Standardized Effect Size;
+123        data _funnel; set _funnel;
+124        label &es=Effect size _precdata=1/SE;
+125        run;
+126
+127        data _null_;
+128        put "Radial plot data in file _pred1s";
+129        put "funnel data in file _funnel";
+130        run;
+131
+132        run;
+133
+134
+135        proc sgplot data=_funnel noautolegend;
+136        series x=_ES1 y=_prec / lineattrs=(color=red pattern=2 thickness=2);
+137        series x=_ES2 y=_prec / lineattrs=(color=red pattern=2 thickness=2);
+138        scatter x=&es y=_precdata / markerattrs=(color=blue symbol=squarefilled size=7pt);
+139        refline &ref / axis=x  lineattrs=(color=blue pattern=1 thickness=2);
+140        *refline 0 / axis=x lineattrs=(color=gray pattern=3 thickness=1);
+141        run;
+142
+143        proc sgplot data=_pred1s noautolegend;
+144        scatter  x=_precdata y=_StES / markerattrs=(color=red symbol=squarefilled size=7pt);
+145        series x=_precdata y=pred / lineattrs=(color=red pattern=1 thickness=2);
+146        series x=_precdata y=low / lineattrs=(color=blue pattern=2 thickness=1);
+147        series x=_precdata y=high / lineattrs=(color=blue pattern=2 thickness=1);
+148        run;
+149
+150        *ods graphics off;
+151        *ods html close;
+152        *ods listing;
+153        run;
+154
+155        title2;
+156        ods results off;
+157        proc datasets nolist ; delete _esdata  _prec _pred1  _sf; run; ods results;run;
+158        %mend funnel;
+159
+160        %funnel(dfile=Studies,es=es,wgt=wtyld,study=ID,minprec=0.2,maxprec=1.5);
+
+NOTE: There were 8 observations read from the data set WORK.STUDIES.
+NOTE: The data set WORK._ESDATA has 8 observations and 3 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+NOTE: The data set WORK._PRED1 has 8 observations and 10 variables.
+NOTE: PROCEDURE MIXED used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+NOTE: Numeric values have been converted to character values at the places given by: (Line):(Column).
+
+NOTE: There were 1 observations read from the data set WORK._SF.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+
+NOTE: The data set WORK._PREC has 26 observations and 4 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+
+NOTE: There were 26 observations read from the data set WORK._PREC.
+NOTE: There were 8 observations read from the data set WORK._ESDATA.
+NOTE: The data set WORK._FUNNEL has 26 observations and 7 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+
+NOTE: There were 8 observations read from the data set WORK._PRED1.
+NOTE: The data set WORK._PRED1 has 8 observations and 12 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+NOTE: There were 8 observations read from the data set WORK._PRED1.
+NOTE: The data set WORK._PRED1S has 8 observations and 12 variables.
+NOTE: PROCEDURE SORT used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+
+NOTE: There were 8 observations read from the data set WORK._PRED1S.
+NOTE: The data set WORK._PRED1S has 8 observations and 12 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+
+NOTE: There were 26 observations read from the data set WORK._FUNNEL.
+NOTE: The data set WORK._FUNNEL has 26 observations and 7 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+Radial plot data in file _pred1s
+funnel data in file _funnel
+
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: Listing image output written to ./ods_output/sgplot.svg.
+NOTE: PROCEDURE SGPLOT used (Total process time):
+      real time           0.14 seconds
+      cpu time            0.12 seconds
+      
+
+NOTE: Listing image output written to ./ods_output/sgplot1.svg.
+NOTE: PROCEDURE SGPLOT used (Total process time):
+      real time           0.07 seconds
+      cpu time            0.07 seconds
+      
+
+NOTE: Deleting WORK._ESDATA (memtype=DATA).
+NOTE: Deleting WORK._PREC (memtype=DATA).
+NOTE: Deleting WORK._PRED1 (memtype=DATA).
+NOTE: Deleting WORK._SF (memtype=DATA).
+NOTE: PROCEDURE DATASETS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: PROCEDURE DATASETS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: PROCEDURE DATASETS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+

@@ -1,0 +1,79 @@
+1          /* cap input rows for the captured run */
+2          options obs=100;
+NOTE: Option OBS changed to 100.
+3
+4          %macro Probnewstudy(meanES=,SIGMA2=,numb=20,minT=,maxT=);
+5          *---Experimental macro, provided as-is (that is, with no warranty).;
+6
+7          *---Determine probability that a randomly selected study has an Effect Size greater (less) than
+8          	the constant _T, based on the meanES and between-study variance from a random-effects
+9          	meta-analysis. Method described in Madden and Paul (Phytopathology 101:16-30 [2011]).
+10         	Key references given in that paper. Macro written by L. Madden. ;
+11         *---Macro overwrites title2 and higher.;
+12
+13         /*
+14         meanES		Mean (expected) Effect Size. Use meanES estimated from a random-effects meta-analysis
+15         SIGMA2		Among-study variance (from a random-effects meta-analysis)
+16         minT		Minimum value of Effect-Size Constant considered
+17         maxT		Maximum value of Effect-Size Constant considered
+18         numb		Number of constant Effect Sizes between minT and maxT (default is 20)
+19         			(one actually gets one more than the value of numb)
+20
+21         Results are put in the data file _gener, which can be accessed after running the macro,
+22         if desired.
+23         */
+24
+25         title2 'Probability that Effect Size is greater (or less) than specified constants';
+26         title3 '(Investigator must use context to know which one of two probabilities is needed)';
+27         data _gener;
+28         _meanES = &meanES;
+29         _SIG2 = &SIGMA2;
+30         label  _1mpz='Pr(ES > const)' _meanES='mean ES' _SIG2='among-study var'
+31         _pz='Pr(ES < const)'
+32         _t='const ES';
+33
+34         _SIGMA=sqrt(&SIGMA2);
+35         _incr = (&maxT - &minT)/&numb;
+36
+37         do 	_t =  &minT to &maxT  by _incr;
+38         	_z = (_t - &meanES)/_SIGMA;
+39         	_pz = cdf('normal',_z);
+40         	_1mpz = 1 - _pz;
+41         	output;
+42         label _t='Constant' _z='Z statistic' _pz='Prob(less than)' _1mpz='Prob(greater than)';
+43         end;
+44         put "data file is _gener";
+45         run;
+46         proc print data=_gener label; var _meanES _SIG2 _t _z _pz _1mpz;
+47         run;
+48         *proc datasets nolist;*run;
+49         %mend Probnewstudy;
+50
+51         %Probnewstudy(meanES=5.29,minT=-5,maxT=25,SIGMA2=71.908);
+data file is _gener
+
+NOTE: The data set WORK._GENER has 21 observations and 8 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+
+NOTE: There were 21 observations read from the data set WORK._GENER.
+NOTE: PROCEDURE PRINT used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+52
+53         proc sgplot data=_gener;
+54         series y=_pz x=_t / lineattrs=(thickness=2 pattern=2 color=blue);
+55         series y=_1mpz x=_t / lineattrs=(thickness=2 pattern=1 color=blue);
+56         refline 0 / axis=x lineattrs=(color=black pattern=1 thickness=1.5);
+57         run;
+NOTE: Listing image output written to ./ods_output/sgplot.svg.
+NOTE: PROCEDURE SGPLOT used (Total process time):
+      real time           0.17 seconds
+      cpu time            0.16 seconds
+      
+
